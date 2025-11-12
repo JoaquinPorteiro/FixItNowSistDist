@@ -1,0 +1,230 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER MODEL
+// ============================================
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  name      String?
+  phone     String?
+  avatar    String?
+  bio       String?
+  isProvider Boolean  @default(false)
+  isClient   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  services           Service[]
+  serviceRequests    ServiceRequest[] @relation("ClientRequests")
+  receivedRequests   ServiceRequest[] @relation("ProviderRequests")
+  sentMessages       Message[]        @relation("SentMessages")
+  conversations      Conversation[]
+  reviewsGiven       Review[]         @relation("ReviewsGiven")
+  reviewsReceived    Review[]         @relation("ReviewsReceived")
+}
+
+// ============================================
+// SERVICE MODELS
+// ============================================
+model Service {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String
+  pricingType PricingType @default(HOURLY)
+  basePrice   Float?
+  userId      Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tags           ServiceTag[]
+  images         ServiceImage[]
+  areas          ServiceArea[]
+  availability   Availability[]
+  requests       ServiceRequest[]
+  reviews        Review[]
+
+  @@index([userId])
+}
+
+model Tag {
+  id       Int      @id @default(autoincrement())
+  name     String   @unique
+  slug     String   @unique
+  services ServiceTag[]
+}
+
+model ServiceTag {
+  serviceId Int
+  tagId     Int
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, tagId])
+  @@index([serviceId])
+  @@index([tagId])
+}
+
+model ServiceImage {
+  id        Int      @id @default(autoincrement())
+  url       String
+  order     Int      @default(0)
+  serviceId Int
+  createdAt DateTime @default(now())
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+}
+
+model ServiceArea {
+  id        Int      @id @default(autoincrement())
+  city      String
+  state     String?
+  country   String   @default("Argentina")
+  radius    Int?     // Radio en km
+  serviceId Int
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+  @@index([city])
+}
+
+model Availability {
+  id        Int        @id @default(autoincrement())
+  dayOfWeek DayOfWeek
+  startTime String     // Format: "HH:mm"
+  endTime   String     // Format: "HH:mm"
+  serviceId Int
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+}
+
+// ============================================
+// SERVICE REQUEST MODELS
+// ============================================
+model ServiceRequest {
+  id          Int            @id @default(autoincrement())
+  description String
+  status      RequestStatus  @default(PENDING)
+  clientId    Int
+  providerId  Int
+  serviceId   Int
+  scheduledAt DateTime?
+  completedAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  // Relations
+  client   User    @relation("ClientRequests", fields: [clientId], references: [id])
+  provider User    @relation("ProviderRequests", fields: [providerId], references: [id])
+  service  Service @relation(fields: [serviceId], references: [id])
+  review   Review?
+
+  @@index([clientId])
+  @@index([providerId])
+  @@index([serviceId])
+  @@index([status])
+}
+
+// ============================================
+// MESSAGING MODELS
+// ============================================
+model Conversation {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  participants User[]
+  messages     Message[]
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  content        String
+  senderId       Int
+  conversationId Int
+  isRead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  sender       User         @relation("SentMessages", fields: [senderId], references: [id])
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([senderId])
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+// ============================================
+// REVIEW MODEL
+// ============================================
+model Review {
+  id               Int      @id @default(autoincrement())
+  rating           Int      // 1-5
+  comment          String?
+  serviceRequestId Int      @unique
+  reviewerId       Int
+  reviewedUserId   Int
+  serviceId        Int
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  reviewer       User           @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  reviewedUser   User           @relation("ReviewsReceived", fields: [reviewedUserId], references: [id])
+  service        Service        @relation(fields: [serviceId], references: [id])
+
+  @@index([reviewerId])
+  @@index([reviewedUserId])
+  @@index([serviceId])
+}
+
+// ============================================
+// ENUMS
+// ============================================
+enum PricingType {
+  FIXED
+  HOURLY
+  QUOTE
+}
+
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
